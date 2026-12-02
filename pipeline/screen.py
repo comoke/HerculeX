@@ -392,17 +392,22 @@ def main(argv):
     a.add_argument(
         "--max-cm2", type=float, default=0, help="screen at most this many cm2, largest pieces first (0: all)"
     )
-    a.add_argument("--scratch", help="where CT stores live while a piece is read (default: runtime/scratch)")
+    a.add_argument(
+        "--scratch",
+        help="CT stores live in DIR/screen-RUN (or arms-RUN) while a piece is read (default: runtime/scratch)",
+    )
     a.add_argument("--arms", action="store_true", help="PROTOCOL addendum 10d: every z-mean member, both orientations")
     a.add_argument(
         "--extra-arms", default="", help="addendum 10f: readers (e.g. studio) added to a finished --arms screen"
     )
     a.add_argument("--stop-file", help="with --extra-arms: stop before the next piece once this file exists")
     x = a.parse_args(argv)
+    kind = "arms" if x.extra_arms else "screen"
+    scratch = Path(x.scratch) / f"{kind}-{Path(x.run).resolve().name}" if x.scratch else None
     if x.extra_arms:
-        extra_arms(x.run, [n for n in x.extra_arms.split(",") if n], x.scratch, x.stop_file)
+        extra_arms(x.run, [n for n in x.extra_arms.split(",") if n], scratch, x.stop_file)
     else:
-        run(x.run, x.reader, x.max_cm2, x.scratch, arms=x.arms)
+        run(x.run, x.reader, x.max_cm2, scratch, arms=x.arms)
 
 
 if __name__ == "__main__":

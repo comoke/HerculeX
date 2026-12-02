@@ -21,8 +21,9 @@ Stages, each skipped when its DONE marker is already there (a stopped run resume
     5 gallery RUN/gallery.json (public: false), with cost.json below.
 
 Everything the run writes is under OUT (default $HERCULEX_OUTPUTS/pipeline/SCROLL-SCAN, or runtime/pipeline/...); CT and
-renders live in --scratch (default OUT/../scratch-SCROLL-SCAN), never in OUT. While it runs, OUT/HEARTBEAT is rewritten
-every 60 s (time, stage, seconds in stage). At the end:
+renders live in a folder of their own, --scratch/SCROLL-SCAN (default OUT/../scratch-SCROLL-SCAN), never in OUT, and that
+folder alone is deleted at the end. While it runs, OUT/HEARTBEAT is rewritten every 60 s (time, stage, seconds in stage).
+At the end:
 
     OUT/timing.json   seconds per stage
     OUT/cost.json     seconds, the hourly rate (--rate-usd-h, else $VAST_DPH, else 0) and the dollars it implies
@@ -187,6 +188,15 @@ def keep_top_maps(out):
     return keep, freed
 
 
+def folders(name, out, scratch=None):
+    """The run's OUT and the scratch folder it deletes at the end: NAME inside --scratch, so nothing else there is lost."""
+    out = Path(out).resolve()
+    scratch = Path(scratch).resolve() / name if scratch else out.parent / f"scratch-{name}"
+    if scratch == out or out in scratch.parents or scratch in out.parents:
+        raise SystemExit(f"pipeline: --out {out} and the scratch folder {scratch} must not hold one another")
+    return out, scratch
+
+
 def main(argv):
     if argv[:1] == ["readers"]:
         from spots import readers
@@ -243,10 +253,7 @@ def main(argv):
 
     name = f"{x.scroll}-{x.scan}"
     base = Path(os.environ.get("HERCULEX_OUTPUTS") or (Path.cwd() / "runtime")) / "pipeline"
-    out = Path(x.out or base / name).resolve()
-    scratch = Path(x.scratch or out.parent / f"scratch-{name}").resolve()
-    if scratch == out or out in scratch.parents:
-        raise SystemExit("pipeline: --scratch must be outside --out")
+    out, scratch = folders(name, x.out or base / name, x.scratch)
     base_reader = "reader-v3" if x.reader == "all" else x.reader
     rate = x.rate_usd_h if x.rate_usd_h is not None else float(os.environ.get("VAST_DPH") or 0)
     source = "--rate-usd-h" if x.rate_usd_h is not None else ("VAST_DPH" if os.environ.get("VAST_DPH") else "none")
