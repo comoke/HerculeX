@@ -22,10 +22,16 @@ orientation is written (each member's map as a z-score against its own mean and 
     screen/arms/stats.json                                    each member arm's mean and sd over the mesh
 
 A coarse screen: one depth, the tile reader's own single pass. The claim stage reads the chosen spots in full.
+
+The sheet-wide chunk cache (12-02, storage.chunk_cache): neighbouring pieces touch the same CT bricks, so each brick is
+fetched once per sheet and kept under --scratch/chunks (cap --chunk-cache-gb, default 15 GiB; never under
+--chunk-cache-floor-gb free, default 25), and the pieces are read in a snake through the scan so neighbours come
+together. Maps are byte-equal with it on or off. --no-chunk-cache (or --chunk-cache-gb 0) fetches per piece as before.
 """
 
 import argparse
 import json
+import os
 import shutil
 import sys
 import time
@@ -41,6 +47,10 @@ from spots.sweep import SIDES
 from storage.brick_store import UNKNOWN, BrickStore
 
 BAD_SUFFIXES = (".vcd3d.zarr",)
+# the sheet-wide CT brick cache (storage.chunk_cache): cap and disc floor in GiB, and the piece order's band in voxels
+CHUNK_CACHE_GB = 15
+CHUNK_CACHE_FLOOR_GB = 25
+CACHE_BAND = 1024
 
 
 def plan(surfaces, max_cm2, only=None):
@@ -116,8 +126,9 @@ def spacing_check(pieces):
     }
 
 
-def store_for(scroll, scan, folder, surface):
-    """A brick store of level 0 holding every brick the surface's 67 layers touch (spots.surfaces.ct_store, one piece)."""
+def store_for(scroll, scan, folder, surface, cache=None):
+    """A brick store of level 0 holding every brick the surface's 67 layers touch (spots.surfaces.ct_store, one piece).
+    CACHE (storage.chunk_cache.ChunkCache, the sheet's): bricks it holds are copied from it, the rest fetched and kept."""
     from sampling.touched_planes import mark_ranges
 
     store, url = sampler.scan_store(scroll, scan, folder, 0)
@@ -134,17 +145,65 @@ def store_for(scroll, scan, folder, surface):
     finally:
         sampler.LAYERS = keep
     indices = np.argwhere((ranges[..., 1] >= 0) & (store.offsets == UNKNOWN))
+    wanted = [tuple(i) for i in indices.tolist()]
+    if cache is not None:
+        cache.bind(url)
+        held, absent, wanted = cache.split(wanted)
+        for index in held:
+            body = cache.read(index)
+            if body is None:
+                wanted.append(index)
+            else:
+                store.put(index, body)
+        for index in absent:
+            store.put(index, None)
 
     def deliver(index, body):
         if body is not None and len(body) != store.size:
             raise ValueError(f"incomplete CT brick {index}")
         store.put(index, body)
+        if cache is not None:
+            cache.put(index, body)
 
-    failures = sampler.fetched_all(url, [(tuple(i), "/".join(map(str, i))) for i in indices.tolist()], deliver)
+    failures = sampler.fetched_all(url, [(i, "/".join(map(str, i))) for i in wanted], deliver)
     store.save()
     if failures:
         raise SystemExit(f"screen: {len(failures)} CT bricks failed")
     return BrickStore(folder), len(indices)
+
+
+def sheet_cache(scratch, cache_gb=None, floor_gb=None):
+    """The sheet's CT brick cache under SCRATCH/chunks (storage.chunk_cache), or None when it's switched off.
+    CACHE_GB: its cap (--chunk-cache-gb; 0 = off; default HERCULEX_CHUNK_CACHE_GB or CHUNK_CACHE_GB).
+    FLOOR_GB: the free space it never takes the disc under (--chunk-cache-floor-gb; default HERCULEX_CHUNK_CACHE_FLOOR_GB
+    or CHUNK_CACHE_FLOOR_GB; the PC's D: runs it at 42)."""
+    from storage.chunk_cache import GIB, ChunkCache
+
+    cap = float(os.environ.get("HERCULEX_CHUNK_CACHE_GB", CHUNK_CACHE_GB) if cache_gb is None else cache_gb)
+    floor = float(
+        os.environ.get("HERCULEX_CHUNK_CACHE_FLOOR_GB", CHUNK_CACHE_FLOOR_GB) if floor_gb is None else floor_gb
+    )
+    if cap <= 0:
+        return None
+    return ChunkCache(Path(scratch) / "chunks", cap * GIB, floor * GIB)
+
+
+def cache_order(pieces):
+    """PIECES in a snake through bands of the scan (CACHE_BAND voxels in z, then in y, x back and forth), so pieces that
+    share bricks are read close together while the cache still holds them. Order only: what is read is unchanged.
+    (Simulated on 0846B and 0846A at a 10 GiB cap: about 10x fewer downloads in this order, 1.3-3x largest first.)"""
+
+    def centre(piece):
+        xyz, _ = sampler.load_surface(piece)
+        ok = (xyz > 0).all(0)
+        return xyz[:, ok].mean(1) if ok.any() else np.zeros(3)
+
+    keys = []
+    for _, piece, _ in pieces:
+        x, y, z = centre(piece)
+        zb, yb = int(z // CACHE_BAND), int(y // CACHE_BAND)
+        keys.append((zb, yb if zb % 2 == 0 else -yb, x if yb % 2 == 0 else -x))
+    return [pieces[i] for i in sorted(range(len(pieces)), key=keys.__getitem__)]
 
 
 def no_ct(store):
@@ -220,7 +279,7 @@ def zmean_arms(out, names):
     return stats
 
 
-def extra_arms(run_folder, names, scratch=None, stop=None):
+def extra_arms(run_folder, names, scratch=None, stop=None, cache_gb=None, floor_gb=None):
     """Addendum 10f: more arms on a finished --arms screen. Every piece in screen/plan.json is rendered again exactly as
     the screen rendered it and read by each reader in NAMES in both orientations and both stack orders, into
     screen/arms/<name>[-mirrored]/. Resumes piece by piece (screen/arms/<name>/<piece>.done once all four maps of a
@@ -240,6 +299,10 @@ def extra_arms(run_folder, names, scratch=None, stop=None):
     planned = json.loads((out / "plan.json").read_text())["pieces"]
     axis = axis_of_pieces([p for p in surfaces.iterdir() if p.is_dir()])
     members = [readers.get(n) for n in todo]
+    cache = sheet_cache(scratch, cache_gb, floor_gb)
+    if cache is not None:
+        ordered = cache_order([(b, surfaces / b / p, c) for b, p, c in planned])
+        planned = [(b, p.name, c) for b, p, c in ordered]
     timing_path = out / "arms" / f"timing-{'-'.join(todo)}.json"
     timing = json.loads(timing_path.read_text()) if timing_path.exists() else {"pieces": 0, "cm2": 0.0, "seconds": 0.0}
     for block, piece_name, cm2 in planned:
@@ -252,7 +315,7 @@ def extra_arms(run_folder, names, scratch=None, stop=None):
         t0 = time.time()
         surface = readable("original", surfaces / block / piece_name, axis)
         folder = scratch / "ct" / name
-        store, _ = store_for(scroll, scan, folder, surface)
+        store, _ = store_for(scroll, scan, folder, surface, cache)
         if no_ct(store):
             shutil.rmtree(folder, ignore_errors=True)
             skip(out, name, cm2, "no CT in the surface's shell")
@@ -278,7 +341,16 @@ def extra_arms(run_folder, names, scratch=None, stop=None):
     return out
 
 
-def run(run_folder, reader_name=readers.DEFAULT, max_cm2=0, scratch=None, pieces_file=None, arms=False):
+def run(
+    run_folder,
+    reader_name=readers.DEFAULT,
+    max_cm2=0,
+    scratch=None,
+    pieces_file=None,
+    arms=False,
+    cache_gb=None,
+    floor_gb=None,
+):
     run_folder = Path(run_folder)
     surfaces, out = run_folder / "surfaces", run_folder / "screen"
     if (out / "DONE").exists():
@@ -326,6 +398,9 @@ def run(run_folder, reader_name=readers.DEFAULT, max_cm2=0, scratch=None, pieces
     axis = axis_of_pieces([p for p in surfaces.iterdir() if p.is_dir()])
     reader = readers.get(reader_name)
     members = [reader if n == reader.name else readers.get(n) for n in readers.ZMEAN_MEMBERS] if arms else []
+    cache = sheet_cache(scratch, cache_gb, floor_gb)
+    if cache is not None:
+        pieces = cache_order(pieces)
     timing, began, bricks = {"pieces": 0, "cm2": 0.0}, time.time(), 0
     for block, piece, cm2 in pieces:
         name = f"{block}__{piece.name}"
@@ -334,7 +409,7 @@ def run(run_folder, reader_name=readers.DEFAULT, max_cm2=0, scratch=None, pieces
         t0 = time.time()
         surface = readable("original", piece, axis)
         folder = scratch / "ct" / name
-        store, n = store_for(scroll, scan, folder, surface)
+        store, n = store_for(scroll, scan, folder, surface, cache)
         bricks += n
         if no_ct(store):
             shutil.rmtree(folder, ignore_errors=True)
@@ -379,6 +454,7 @@ def run(run_folder, reader_name=readers.DEFAULT, max_cm2=0, scratch=None, pieces
         zmean_arms(out, [f"{b}__{p.name}" for b, p, _ in pieces])
         timing["zmean_seconds"] = round(time.time() - t, 1)
     timing.update(seconds=round(time.time() - began, 1), bricks=bricks, reader=reader.name, arms=bool(arms))
+    timing["chunk_cache"] = cache.summary() if cache is not None else None
     (out / "timing.json").write_text(json.dumps(timing, indent=1))
     shutil.rmtree(scratch, ignore_errors=True)
     (out / "DONE").write_text("")
@@ -398,11 +474,25 @@ def main(argv):
         "--extra-arms", default="", help="addendum 10f: readers (e.g. studio) added to a finished --arms screen"
     )
     a.add_argument("--stop-file", help="with --extra-arms: stop before the next piece once this file exists")
+    a.add_argument(
+        "--chunk-cache-gb",
+        type=float,
+        help=f"cap of the sheet-wide CT brick cache in GiB; 0 switches it off (default {CHUNK_CACHE_GB}, or HERCULEX_CHUNK_CACHE_GB)",
+    )
+    a.add_argument("--no-chunk-cache", action="store_true", help="fetch every piece's bricks itself, as before 12-02")
+    a.add_argument(
+        "--chunk-cache-floor-gb",
+        type=float,
+        help=f"free space the cache never takes the disc under (default {CHUNK_CACHE_FLOOR_GB}, or HERCULEX_CHUNK_CACHE_FLOOR_GB)",
+    )
     x = a.parse_args(argv)
+    cache_gb = 0 if x.no_chunk_cache else x.chunk_cache_gb
     if x.extra_arms:
-        extra_arms(x.run, [n for n in x.extra_arms.split(",") if n], x.scratch, x.stop_file)
+        extra_arms(
+            x.run, [n for n in x.extra_arms.split(",") if n], x.scratch, x.stop_file, cache_gb, x.chunk_cache_floor_gb
+        )
     else:
-        run(x.run, x.reader, x.max_cm2, x.scratch, arms=x.arms)
+        run(x.run, x.reader, x.max_cm2, x.scratch, arms=x.arms, cache_gb=cache_gb, floor_gb=x.chunk_cache_floor_gb)
 
 
 if __name__ == "__main__":

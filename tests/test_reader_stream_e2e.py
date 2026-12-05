@@ -60,6 +60,7 @@ class StandInStem:
 def stand_in_reader(engine):
     reader = tile_reader.TileReader.__new__(tile_reader.TileReader)
     reader.torch, reader.device, reader.stem, reader.engine = torch, "cpu", StandInStem(), engine
+    reader.gpu_engine = engine  # the M5 reader's second body lane (HERCULEX_BODY_LANES "G"): the same stand-in engine
     reader.body = lambda features: {"ink": features.float().mean(1, keepdim=True) * 0.2}
     return reader
 

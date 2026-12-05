@@ -43,9 +43,14 @@ def test_a_stream_of_stacks_reads_as_each_stack_alone():
 
 
 @pytest.mark.skipif(not WEIGHTS.exists(), reason="needs Reader v3: ./run.sh ink.model.weights fetch")
-def test_sharing_the_depth_stem_preserves_both_tiles_including_their_edges():
+def test_sharing_the_depth_stem_preserves_both_tiles_including_their_edges(monkeypatch):
+    """The depth stem's property (HERCULEX_STEM=depth); the tensor stem, the default since 12-02, doesn't share tiles
+    bit for bit (the same failure on 76786eb), and the screen's maps don't depend on it."""
     import torch
 
+    from ink.model.reader_apple import tile_reader
+
+    monkeypatch.setattr(tile_reader, "STEM", "depth")
     reader = TileReader(WEIGHTS)
     stack = papyrus(797)
     reader.fix_to(stack)

@@ -1,6 +1,6 @@
 """Stage 2 of the pipeline, the ranking: label-free windows over the screen's maps, each with Yupeng Tang's crack test.
 
-    ./run.sh pipeline.rank RUN [--top 5] [--window-mm 10]
+    ./run.sh pipeline.rank RUN [--top 5] [--window-mm 10] [--fit-windows]
 
 Per piece and side: the map smoothed (sigma 8 px) on the mesh; windows of --window-mm (default 1 cm) every half window
 with >= 50% mesh; score = the mean of the top 2% of the smoothed map inside the window (no labels, no eye). Every window
@@ -8,6 +8,11 @@ also gets the crack ratio (Yupeng Tang, vesuvius-fl-followup checks/crack_test.p
 z >= 0.885 inside the window) within 5 px of a dark CT pixel (the darkest 10% of the surface layer, smoothed 1.5 px) over
 the share more than 20 px away. Crack-like windows (>= 2) are listed but never ranked into the top N; overlapping windows
 on one piece keep only the best. The window's centre is carried to scan coordinates through the piece's own xyz grid.
+
+Known limitation (December): on a piece smaller than the window in either direction, the window is clipped to the piece
+and scores over that smaller area (a fully meshed 3 x 4 mm piece passes the 50% mesh test). On HerculeX's level pieces this
+is about half the ranked windows. --fit-windows (off by default, so existing output is unchanged) ranks only windows whose
+full square fits inside the piece.
 
     ranked.json     {"top": [...], "crack_like": [...], "low": [...], "rule": ...}; "low" holds each piece and side's
                     best window of its bottom third that scores above 0 and is not crack-like, lowest first: the blank controls of stage 3; "scored" lists every window scored
@@ -68,7 +73,7 @@ def window_row(piece, side, stride, xyz, maps, K, score, y, x):
     }
 
 
-def run(run_folder, top=5, window_mm=10.0):
+def run(run_folder, top=5, window_mm=10.0, fit_windows=False):
     run_folder = Path(run_folder)
     screen = run_folder / "screen"
     if (run_folder / "rank" / "DONE").exists():
@@ -93,6 +98,8 @@ def run(run_folder, top=5, window_mm=10.0):
             hi = sm >= np.percentile(sm[mesh], 98)
             H, W = mesh.shape
             best = []
+            if fit_windows and (H < K or W < K):
+                continue  # no full window fits this piece
             for y in range(0, max(1, H - K + 1), K // 2):
                 for x in range(0, max(1, W - K + 1), K // 2):
                     v = mesh[y : y + K, x : x + K]
@@ -125,7 +132,7 @@ def run(run_folder, top=5, window_mm=10.0):
     crack_like = [w for w in windows if w["crack"] is not None and w["crack"] >= 2]
     lows.sort(key=lambda w: w["score"])
     out = {
-        "rule": RULE,
+        "rule": RULE + ("; only windows that fit inside the piece (--fit-windows)" if fit_windows else ""),
         "window_mm": window_mm,
         "top": ok[:top],
         "crack_like": crack_like[:top],
@@ -135,6 +142,8 @@ def run(run_folder, top=5, window_mm=10.0):
         "ranked_all": ok,
         "crack_like_all": crack_like,
     }
+    if fit_windows:
+        out["fit_windows"] = True
     (run_folder / "ranked.json").write_text(json.dumps(out, indent=1))
     (run_folder / "rank").mkdir(exist_ok=True)
     (run_folder / "rank" / "timing.json").write_text(
@@ -149,8 +158,13 @@ def main(argv):
     a.add_argument("run")
     a.add_argument("--top", type=int, default=5)
     a.add_argument("--window-mm", type=float, default=10.0)
+    a.add_argument(
+        "--fit-windows",
+        action="store_true",
+        help="rank only windows whose full square fits inside the piece (off by default: pieces under the window are clipped)",
+    )
     x = a.parse_args(argv)
-    run(x.run, x.top, x.window_mm)
+    run(x.run, x.top, x.window_mm, x.fit_windows)
 
 
 if __name__ == "__main__":

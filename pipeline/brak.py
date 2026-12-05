@@ -2,7 +2,8 @@
 
     ./run.sh pipeline.brak SCROLL --scan SCAN --run RUN [--max-cm2 N] [--band-rows 128] [--tile-cols 256]
 
-The sheet (Hugging Face broekzak/herculex_sheets at the pinned revision BRAK_REV, SCROLL/SCROLL-hx5-SCAN/tifxyz: x.tif, y.tif, z.tif, float32, uncompressed,
+The sheet (Hugging Face broekzak/herculex_sheets at the pinned revision BRAK_REV, SCROLL/SCROLL-hx5-SCAN/tifxyz; --surfaces-rev hx6 for
+the hx6 sheets at HX6_REV: x.tif, y.tif, z.tif, float32, uncompressed,
 one strip, grid scale 1/16) is read by HTTP range, only the rows of the bands taken; nothing else of it is downloaded.
 Bands of --band-rows grid rows are taken top-down, each cut into tiles of --tile-cols columns with >= 5% valid nodes, until
 --max-cm2 of tile area is reached (0: the whole sheet). Each tile is a HerculeX-style piece the screen reads unchanged:
@@ -33,16 +34,43 @@ from scans.chunks.resolve_scan import array_root
 
 REPO = "https://huggingface.co/datasets/broekzak/herculex_sheets"
 API = "https://huggingface.co/api/datasets/broekzak/herculex_sheets"
-# brak moved every sheet from SCROLL-hx5-SCAN to SCROLL-hx6-SCAN on 2026-11-30 (hx5 to old/), so main no longer holds the
-# hx5 paths. Every registered result is on hx5: the default is pinned to revision 06fe915 (2026-11-22, "README: PHerc0175B
-# hx5 complete"), the last one before the move. --surfaces-rev main (or another sha) overrides it.
-BRAK_REV = "06fe915fb2dc1e3826df665644ea3559f3bb5dfd"
-SHEET = "{scroll}-hx5-{scan}"
+# brak moved every sheet from SCROLL-hx5-SCAN to SCROLL-hx6-SCAN on 2026-11-30 (HerculeX v1.5; hx5 to old/). The default
+# stays the hx5 sheets every registered result is on, pinned to revision 06fe915 (2026-11-22, "README: PHerc0175B hx5
+# complete"), the last revision before the move. --surfaces-rev hx6 opts in to the hx6 sheets, pinned to 65a0167
+# (2026-11-30 20:40 UTC) so a run stays reproducible. --surfaces-rev main (or another sha) reads that revision, finding the
+# sheet's folder (SCROLL-hxN-SCAN) from its tree.
+HX5_REV = "06fe915fb2dc1e3826df665644ea3559f3bb5dfd"
+HX6_REV = "65a0167fb3b28b93e5fc6f8f8256dc90054410f1"
+BRAK_REV = HX5_REV  # the default
+REVS = {"hx5": HX5_REV, "hx6": HX6_REV}
+TAGS = {HX5_REV: "hx5", HX6_REV: "hx6"}
+SHEET = "{scroll}-{tag}-{scan}"
+
+
+def resolve_rev(rev=None):
+    """A --surfaces-rev value (None or hx5: the default; hx6, main or a sha) as the revision to read."""
+    return REVS.get(rev or "hx5", rev)
+
+
+def sheet_tag(scroll, scan, rev):
+    """The sheet's layout tag (hx5, hx6, ...) at REV: known for the pinned revisions, else read from REV's tree."""
+    if rev in TAGS:
+        return TAGS[rev]
+    with urllib.request.urlopen(f"{API}/tree/{rev}/{scroll}", timeout=120) as f:
+        names = [e["path"].rsplit("/", 1)[-1] for e in json.loads(f.read()) if e.get("type") == "directory"]
+    found = sorted(
+        (n.split("-")[1] for n in names if re.fullmatch(rf"{re.escape(scroll)}-hx\d+-{re.escape(scan)}", n)),
+        key=lambda tag: int(tag[2:]),
+    )
+    if not found:
+        raise SystemExit(f"brak: no {scroll}-hxN-{scan} sheet at revision {rev} ({names})")
+    return found[-1]
 
 
 def sheet_urls(scroll, scan, rev=BRAK_REV):
     """(sheet name, base URL of its tifxyz files, tree API URL), all at revision REV."""
-    name = SHEET.format(scroll=scroll, scan=scan)
+    rev = resolve_rev(rev)
+    name = SHEET.format(scroll=scroll, tag=sheet_tag(scroll, scan, rev), scan=scan)
     return name, f"{REPO}/resolve/{rev}/{scroll}/{name}/tifxyz", f"{API}/tree/{rev}/{scroll}/{name}"
 
 
@@ -157,6 +185,7 @@ def run(scroll, scan, run_folder, max_cm2=0.0, band_rows=128, tile_cols=256, min
     if (out / "DONE").exists():
         print(f"brak: done already ({out})", flush=True)
         return out
+    rev = resolve_rev(rev)
     name, base, tree = sheet_urls(scroll, scan, rev)
     with urllib.request.urlopen(tree, timeout=120) as f:
         sheet_commit = f.headers.get("X-Repo-Commit") or rev
@@ -240,7 +269,9 @@ def main(argv):
     a.add_argument("--band-rows", type=int, default=128)
     a.add_argument("--tile-cols", type=int, default=256)
     a.add_argument(
-        "--surfaces-rev", default=BRAK_REV, help=f"brak's dataset revision (default the pinned {BRAK_REV[:7]}; main)"
+        "--surfaces-rev",
+        default="hx5",
+        help=f"brak's dataset revision: hx5 (default, pinned {HX5_REV[:7]}), hx6 (opt-in, pinned {HX6_REV[:7]}), main or a sha",
     )
     x = a.parse_args(argv)
     run(x.scroll, x.scan, x.run, x.max_cm2, x.band_rows, x.tile_cols, rev=x.surfaces_rev)

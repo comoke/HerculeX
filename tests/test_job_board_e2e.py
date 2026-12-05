@@ -87,7 +87,8 @@ def waiting_job(**fields):
     } | fields
 
 
-def test_a_job_says_why_it_waits():
+def test_a_job_says_why_it_waits(monkeypatch):
+    monkeypatch.setattr(job_board, "CORES", 10)  # written for a 10-core machine; the board itself reads os.cpu_count()
     state = {"gpu": 0, "swap_gb": 1.0}
     assert job_board.blocked(waiting_job(), [], state, 5.0) is None
     assert job_board.blocked(waiting_job(held=1), [], state, 5.0) == "held"
@@ -146,6 +147,7 @@ def test_a_sharing_job_runs_beside_one_whole_job_on_the_gpu_and_link():
 
 
 def test_a_gpu_job_short_of_cores_stops_the_lowest_restartable_job_and_it_comes_back(monkeypatch):
+    monkeypatch.setattr(job_board, "CORES", 10)  # written for a 10-core machine; the board itself reads os.cpu_count()
     database = sqlite3.connect(":memory:")
     database.executescript(job_board.SCHEMA)
     monkeypatch.setitem(job_board._made_way, "at", 0.0)
@@ -513,6 +515,7 @@ def test_the_sampler_measures_cpu_network_and_discs(monkeypatch):
 
 
 def test_cores_in_use_follow_the_processes_cpu_ticks(monkeypatch):
+    monkeypatch.setattr(job_board, "CORES", 10)  # written for a 10-core machine; the board itself reads os.cpu_count()
     clock = iter([100.0, 102.0, 104.0, 106.0])
     monkeypatch.setattr(job_board.time, "time", lambda: next(clock))
     second = round(1e9 / job_board.TICK_NS)
@@ -526,6 +529,7 @@ def test_cores_in_use_follow_the_processes_cpu_ticks(monkeypatch):
     back, _ = job_board.cores_in_use({1: usage(4 * second, 0), 2: usage(2 * second, 0)}, ticks, cores, looked)
     assert back == pytest.approx((1 - job_board.CORES_SMOOTHING) * cores)
     monkeypatch.undo()
+    monkeypatch.setattr(job_board, "CORES", 10)
     state = {"gpu": 0, "swap_gb": 1.0}
     busy = waiting_job(name="busy", cores=0.5, cores_used=2.0, state="running")
     assert "cores" in job_board.blocked(waiting_job(cores=8.5), [busy], state, 5.0)

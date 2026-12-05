@@ -23,7 +23,7 @@ def test_screen_skips_and_reports_a_piece_with_no_ct(tmp_path, monkeypatch):
     monkeypatch.setattr(screen, "axis_of_pieces", lambda p: np.zeros(3))
     monkeypatch.setattr(screen, "readable", lambda kind, piece, axis: (piece.name, None, {"stride": 16}))
 
-    def store_for(scroll, scan, folder, surface):
+    def store_for(scroll, scan, folder, surface, cache=None):
         store = BrickStore(folder, shape=(128, 128, 128))
         if surface[0] == "piece-0000":  # one brick of CT; piece-0001's shell touches none
             store.put((0, 0, 0), bytes(128**3))
@@ -41,7 +41,7 @@ def test_screen_skips_and_reports_a_piece_with_no_ct(tmp_path, monkeypatch):
     monkeypatch.setattr(screen.readers, "get", lambda name: reader)
     monkeypatch.setattr(screen.readers, "planes", lambda r, stack, d, side: stack)
 
-    out = screen.run(run, "fake", scratch=tmp_path / "scratch")
+    out = screen.run(run, "fake", scratch=tmp_path / "scratch", cache_gb=0)
     assert (out / "DONE").exists()
     assert (out / "b__piece-0000.json").exists() and not (out / "b__piece-0001.json").exists()
     assert json.loads((out / "skipped.json").read_text()) == [

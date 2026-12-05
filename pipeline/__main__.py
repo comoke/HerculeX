@@ -1,7 +1,7 @@
 """The pipeline in one command: surfaces of a scroll, screened for ink, ranked, with a positive control run first.
 
     ./run.sh pipeline SCROLL --scan SCAN [--surfaces hx|brak|TIFXYZ] [--out DIR] [--reader reader-v3] [--max-cm2 N]
-                      [--scratch DIR] [--band-rows 128] [--tile-cols 256] [--keep-maps all|top] [--top 5] [--window-mm 10] [--blanks 3] [--keep-stacks] [--rate-usd-h X] [--no-claim] [--no-control]
+                      [--scratch DIR] [--band-rows 128] [--tile-cols 256] [--keep-maps all|top] [--top 5] [--window-mm 10] [--fit-windows] [--blanks 3] [--keep-stacks] [--rate-usd-h X] [--no-claim] [--no-control]
                       [--display wob|classic] [--context-depths -6,-4,-2,0,2,4,6|0] [--surfaces-rev REV]
 
     ./run.sh pipeline readers [list|fetch NAME|all] [--json]   the reader registry (spots.readers): source, revision,
@@ -213,7 +213,7 @@ def main(argv):
     a.add_argument(
         "--surfaces-rev",
         default=None,
-        help="--surfaces brak: brak's dataset revision (default: pipeline.brak.BRAK_REV, the hx5 sheets; or main)",
+        help="--surfaces brak: brak's dataset revision: hx5 (default, the sheets every registered result used, pinned pipeline.brak.HX5_REV), hx6 (opt-in, brak's current sheets, pinned HX6_REV), main or a sha",
     )
     a.add_argument(
         "--display",
@@ -228,6 +228,11 @@ def main(argv):
     )
     a.add_argument("--top", type=int, default=5)
     a.add_argument("--window-mm", type=float, default=10.0)
+    a.add_argument(
+        "--fit-windows",
+        action="store_true",
+        help="rank only windows whose full square fits inside the piece (off by default; see pipeline.rank)",
+    )
     a.add_argument("--rate-usd-h", type=float)
     a.add_argument("--blanks", type=int, default=3, help="blank controls: the screen's lowest-scoring windows")
     a.add_argument("--keep-stacks", action="store_true", help="keep the spots' 67-layer stacks after the claims")
@@ -287,7 +292,7 @@ def main(argv):
             run.step(
                 "surfaces",
                 lambda: brak.run(
-                    x.scroll, x.scan, out, x.max_cm2, x.band_rows, x.tile_cols, rev=x.surfaces_rev or brak.BRAK_REV
+                    x.scroll, x.scan, out, x.max_cm2, x.band_rows, x.tile_cols, rev=brak.resolve_rev(x.surfaces_rev)
                 ),
             )
         else:
@@ -296,7 +301,7 @@ def main(argv):
             units = [u for u in x.units.split(",") if u]
             run.step("surfaces", lambda: surfaces.run(x.scroll, x.scan, out, units=units))
         run.step("screen", lambda: screen.run(out, base_reader, x.max_cm2, scratch, x.pieces, x.arms))
-        run.step("rank", lambda: rank.run(out, x.top, x.window_mm))
+        run.step("rank", lambda: rank.run(out, x.top, x.window_mm, x.fit_windows))
         if not x.no_claim:
             from pipeline import claim, spot
 

@@ -30,6 +30,18 @@ HERCULEX_LANE=apple ./run.sh setup   # Mac
 Run one of the two setup lines; the pipeline command itself needs no lane. On an M5 Pro this took about 7 minutes
 (4.25 cm² screened, 5 spots drawn). `--max-cm2` takes whole pieces up to the cap, so a run can screen a little under it.
 
+**December update: a sheet-wide chunk store.** Neighbouring pieces touch the same CT chunks, and before this update every
+piece downloaded its own (4.5× the distinct chunks on PHerc0846B, 17.3× on PHerc0846A). The screen now keeps each chunk
+it fetches in one store per sheet under `--scratch` and reads pieces in a snake through the scan, so neighbours come
+together. The maps are byte-identical with it on or off. On an M5 Pro, a whole prize sheet (PHerc0846B, PHerc0846A)
+screened at about 880–950 cm² an hour with 0.05–0.13 GiB fetched per cm², against 0.50–0.56 GiB per cm² without it (4× and
+12× less download). Without it we estimate about 280–360 cm² an hour (the measured per-piece fetch time plus the same read
+time), so about 2.4–3.4× slower.
+`--chunk-cache-gb N` caps the store (default 15), `--chunk-cache-floor-gb N` sets the free space it never takes the
+disc under (default 25), and `--no-chunk-cache` switches it off. Run one screen at a time per disc. The store is bound
+to the volume's published revision and is safe for several processes to fill, the revision fix of
+[villa PR #2733](https://github.com/ScrollPrize/villa/pull/2733) applied to our store.
+
 Built on HerculeX (Adam Betka), Reader v3 and ScribblePU (domenicor046, KLAVIS on Discord), Argus V3
 ([Louis De Puyfontaine (ruiconte)](https://huggingface.co/ruiconte/argus-v3)), Studio (Priyank Aranke) and brak's
 sheets. To retrain or fine-tune a reader on a 12 GB card, and run it on a Mac, see
@@ -45,8 +57,9 @@ One command, from a scroll's surfaces to controlled claim images:
 ./run.sh pipeline SCROLL --scan SCAN --surfaces hx|brak|TIFXYZ --out DIR --scratch DIR --max-cm2 N [--reader reader-v3|argus-v3|scribble-pu|z-mean|all|studio|jeff-sub8] [--spots ID,...]
 ```
 
-`--surfaces brak` reads brak's hx5 sheets at the pinned dataset revision 06fe915 (every registered result is on hx5; brak
-moved his sheets to hx6 on 2026-11-30); `--surfaces-rev main` or another revision overrides it.
+`--surfaces brak` reads brak's hx5 sheets, the ones every registered result used, pinned to dataset revision 06fe915.
+`--surfaces-rev hx6` opts in to brak's current hx6 sheets (HerculeX v1.5, which brak moved every sheet to on 2026-11-30),
+pinned to 65a0167; `--surfaces-rev main` or another revision reads that revision.
 
 Every claim says whether it is reproducible from public material: each spot's `SUBMISSION.md` lists the CT, surface and
 reader (URL, sha256, licence), the exact command and the code's commit, and says **NOT PUBLIC** in bold when any input
@@ -55,6 +68,12 @@ isn't.
 Stages: control (known text read through this machine's path; `OUT/control/CONTROL` says PASS or FAIL first), surfaces,
 screen, rank (with Yupeng Tang's crack test), spots, claim, gallery. Each module's docstring holds its details:
 `control.py`, `brak.py`, `surfaces.py`, `screen.py`, `rank.py`, `spot.py`, `claim.py`, `__main__.py`.
+
+**Known limitation (December): windows on small pieces.** The rank scores 1 cm windows, but on a piece smaller than 1 cm in
+either direction the window is clipped to the piece and scores over that smaller area: a fully meshed 3 × 4 mm piece passes
+the 50% mesh test. On HerculeX's level pieces (about 2 cm or less) that is about half the ranked windows (52% in one band
+we measured). `--fit-windows` ranks only windows whose full square fits inside the piece. It is off by default, so existing
+rankings are unchanged.
 
 `--surfaces PATH` reads a tifxyz folder (`x.tif`, `y.tif`, `z.tif`, `meta.json`) and nothing else. Resample an `.sfc`
 surface to an even grid and export it as tifxyz first: its nodes aren't evenly spaced (about 6 voxels apart along
@@ -141,6 +160,7 @@ shapes vary, so its autotune repeats), and the known-text control read the same 
 
 Apple Silicon: it runs on HerculeX's own Apple lane (`HERCULEX_LANE=apple`) at this release's pre-v1.5 base. Adam Betka's upstream HerculeX at 23755c2 (v1.5) reads ink with native Metal/Core ML on its `apple` lane and has native Apple silicon ports of lasagna, scrollfiesta, spiral and surface in `ports/` ([upstream HerculeX README @23755c2](https://github.com/adambetka2/HerculeX/blob/23755c2/README.md)); v1.6 (427906b) extends that lane with Metal crests and stitching, MPSGraph m7 and Metal level detection ([upstream HerculeX README @427906b](https://github.com/adambetka2/HerculeX/blob/427906b/README.md)). This release's Apple reader is checked against the CUDA control: on the same PHerc0841 known-text crop it read AUC 0.8652 on an M5 Pro (2026-11-28, this release's code) against 0.8655 on an RTX 4070. There's also the M5 build on the `m5` branch of
 [comoke/HerculeX](https://github.com/comoke/HerculeX/tree/m5) (built on the same pre-v1.5 base; its M5 reader: the Neural Engine with a Metal tensor stem).
+From the December update, that Metal tensor stem is this release's Apple default (`HERCULEX_STEM=depth` gives the older depth stem), and our December runs used it. Maps from different readers agree to float rounding, not byte for byte: the tensor and depth stems differ by at most 0.0074 on a 0–1 map (PHerc0846B and PHerc0846A pieces). Maps from the Apple (Metal) and NVIDIA (CUDA) builds differ by at most 0.0071 on a 0–1 map (mean under 0.0004 on each of the 6 maps measured); the CT layer they read already differs by ±1 grey level on about 0.2% of pixels, so part of that gap comes from the input.
 Measured on an M5 Pro: the control 0.8652, and the screen stage (Reader v3, both orders, cold: CT fetch included,
 fresh clone) ran at 7.2 s/cm² over 29 cm² of brak's PHerc0846B sheet on the stock path (an earlier run on PHerc0846A's HerculeX pieces, on the M5 build, ran at 9.8); those are our runs on the pre-v1.5 base, not upstream's native port ([upstream HerculeX README @23755c2](https://github.com/adambetka2/HerculeX/blob/23755c2/README.md)).
 
@@ -546,6 +566,6 @@ in the browser; our maps are float16 `.npy` on each piece's grid, which it doesn
 
 Credits: HerculeX (Adam Betka, MIT); Reader v3 and ScribblePU (domenicor046); Argus V3 ([Louis De Puyfontaine (ruiconte)](https://huggingface.co/ruiconte/argus-v3)); Studio (Priyank Aranke; code MIT, weights CC BY-NC 4.0, named only) and its loader (jeff-j-chen, HerculeX PR #6); brak's winding sheets
 (Hugging Face broekzak/herculex_sheets, CC BY-NC 4.0: every image made from them says so in its footer and in
-`gallery.json`); the crack test (Yupeng Tang, MIT); the claim display (SirProdigle's PHerc0306B
+`gallery.json`); the crack test (Yupeng Tang, MIT); the chunk store's revision binding (villa PR #2733's revision fix); the claim display (SirProdigle's PHerc0306B
 claim, MIT); the reverse-face test as the fastest real-versus-noise check (KLAVIS); screening before unwrapping, earlier than ours, and a blind
 rank that found PHerc0306B's prize sheet (neg-0's Ink Prospector, MIT); Vesuvius Challenge open data.
