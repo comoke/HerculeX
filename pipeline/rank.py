@@ -2,7 +2,7 @@
 
     ./run.sh pipeline.rank RUN [--top 5] [--window-mm 10] [--fit-windows]
 
-Per piece and side: the map smoothed (sigma 8 px) on the mesh; windows of --window-mm (default 1 cm) every half window
+Per piece, on the read face only (READ_FACE, by geometry): the map smoothed (sigma 8 px) on the mesh; windows of --window-mm (default 1 cm) every half window
 with >= 50% mesh; score = the mean of the top 2% of the smoothed map inside the window (no labels, no eye). Every window
 also gets the crack ratio (Yupeng Tang, vesuvius-fl-followup checks/crack_test.py, MIT): the share of ink (the map's
 z >= 0.885 inside the window) within 5 px of a dark CT pixel (the darkest 10% of the surface layer, smoothed 1.5 px) over
@@ -33,7 +33,13 @@ from scipy import ndimage
 from sampling import column_sampling as sampler
 from spots.images import MARGIN_CELLS
 
+# The read face is chosen by geometry, never by a score: "inward" is the face looking towards the scroll axis (the
+# umbilicus), the side spots.surfaces.readable's normals are turned away from. Until December the ranking scored both faces
+# together, so windows on the face away from the axis competed with the text face.
+READ_FACE = "inward"
+
 RULE = (
+    "read face = inward (towards the scroll axis, by geometry); "
     "score = mean of the top 2% of the map smoothed 8 px inside a window (>= 50% mesh); crack ratio = ink (z >= 0.885) "
     "share within 5 px of the darkest 10% of the surface CT over the share > 20 px away; crack-like (>= 2) never ranked"
 )
@@ -90,7 +96,7 @@ def run(run_folder, top=5, window_mm=10.0, fit_windows=False):
         ct = np.load(screen / f"{name}_ct.npy")
         mesh = ct > 0
         xyz, meta = sampler.load_surface(run_folder / "surfaces" / row["block"] / row["piece"])
-        for side in ("inward", "outward"):
+        for side in (READ_FACE,):
             m = np.nan_to_num(np.load(screen / f"{name}_{side}.npy").astype(np.float32))
             sm = ndimage.gaussian_filter(np.where(mesh, m, 0), 8)
             if not mesh.any():

@@ -28,6 +28,7 @@ from pathlib import Path
 
 import numpy as np
 
+from pipeline.rank import READ_FACE
 from sampling import column_sampling as sampler
 
 SEED = 20261125
@@ -172,7 +173,7 @@ def score(run_folder, truth_path, seed=SEED, shuffles=10000):
     truth_pieces = {k.replace("/", "__") for k in truth["truth_pieces"]}
 
     def is_truth(w):
-        if w["piece"] not in truth_pieces:
+        if w["piece"] not in truth_pieces or w.get("side", READ_FACE) != READ_FACE:  # the text face only, by geometry
             return False
         d, _ = tree.query(np.asarray(w["centre_xyz"], dtype=np.float64))
         return bool(d <= reach)
@@ -209,6 +210,7 @@ def score(run_folder, truth_path, seed=SEED, shuffles=10000):
         "truth_windows_crack_removed": len(removed),
         "best_truth_window": best,
         "verdict": verdict,
+        "strict": strict_rows(rows, truth, seed, min(shuffles, 2000)),
         "top10": [dict(w, truth=bool(t)) for w, t in zip(rows[:10], labels[:10])],
     }
     (run_folder / "rediscovery.json").write_text(json.dumps(out, indent=1) + "\n")
@@ -216,6 +218,116 @@ def score(run_folder, truth_path, seed=SEED, shuffles=10000):
         f"score: {verdict}: N {N}, K {K}, k10 {k10}, r1 {r1}, p {p:.4g}, AUC {out['auc']} (p {out['auc_permutation_p']})",
         flush=True,
     )
+    st = out["strict"]
+    print(
+        f"score, strict rule: K {st['K_truth_windows']}, k10 {st['k10']}, r1 {st['r1']}, p {st['p_hypergeometric']:.4g}, "
+        f"AUC {st['auc']} (p {st['auc_permutation_p']}); matched {st.get('matched_controls')}; oracle {st['oracle']}; "
+        f"shuffle {st['shuffle']}",
+        flush=True,
+    )
+    return out
+
+
+NORMAL_VX = 6.0  # strict truth: the window centre within this many voxels of the published mesh along its normal
+
+
+def mesh_normals(mesh_folder):
+    """The published mesh's valid nodes (N, 3) and unit normals (N, 3), from the grid's row and column differences."""
+    xyz, _ = sampler.load_surface(Path(mesh_folder))
+    g = np.moveaxis(np.asarray(xyz, dtype=np.float64), 0, -1)
+    good = g[..., 0] > 0
+    dr = np.gradient(g, axis=0)
+    dc = np.gradient(g, axis=1)
+    n = np.cross(dr, dc)
+    n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9)
+    return g[good], n[good]
+
+
+def oracle_scores(rows, truth, nodes, normals, tree, reach):
+    """The known-answer score: each window ranked by the winners' own published read (truth["oracle_read"], one value per
+    mesh node, the mesh's grid shape): the mean of the top 2% of the values at mesh nodes in the strict truth footprint of
+    the window's centre (within the lateral reach and within NORMAL_VX along their normals: the same sheet, not a
+    neighbouring wrap), on the read face; 0 off the mesh. Returns None when the truth file names no oracle read."""
+    path = truth.get("oracle_read")
+    if not path:
+        return None
+    xyz, _ = sampler.load_surface(Path(truth["mesh"]))
+    good = np.asarray(xyz)[0] > 0
+    vals = np.load(path).astype(np.float64)[good]
+    out = []
+    for w in rows:
+        if w.get("side", READ_FACE) != READ_FACE:
+            out.append(0.0)
+            continue
+        c = np.asarray(w["centre_xyz"], dtype=np.float64)
+        idx = np.asarray(tree.query_ball_point(c, r=reach), int)
+        if len(idx):
+            idx = idx[np.abs(np.einsum("ij,ij->i", c - nodes[idx], normals[idx])) <= NORMAL_VX]
+        v = vals[idx]
+        out.append(float(np.mean(np.sort(v)[-max(1, len(v) // 50) :])) if len(v) else 0.0)
+    return np.asarray(out, float)
+
+
+def strict_rows(rows, truth, seed=SEED, shuffles=2000):
+    """The strict rule beside the registered one (December): a truth window is on the read face, on a truth piece, and its
+    centre lies within the lateral reach of the published mesh AND within NORMAL_VX voxels of it along the mesh's normal.
+    Rows: the run's ranking under the strict labels (k10, r1, p, AUC and its permutation p); matched controls (each truth
+    window against a seeded non-truth window of the same piece's unit, AUC); the oracle (the same windows ranked by the
+    winners' own read: the scorer works only if this AUC is 0.95 or more); the shuffle (strict labels permuted: about 0.5)."""
+    from scipy.spatial import cKDTree
+
+    nodes, normals = mesh_normals(truth["mesh"])
+    tree = cKDTree(nodes)
+    reach = truth["mm"] * 1000 / truth["um"]
+    truth_pieces = {k.replace("/", "__") for k in truth["truth_pieces"]}
+
+    def strict(w):
+        if w["piece"] not in truth_pieces or w.get("side", READ_FACE) != READ_FACE:
+            return False
+        c = np.asarray(w["centre_xyz"], dtype=np.float64)
+        d, i = tree.query(c)
+        return bool(d <= reach and abs(float(np.dot(c - nodes[i], normals[i]))) <= NORMAL_VX)
+
+    labels = np.array([strict(w) for w in rows], bool)
+    scores = np.array([w["score"] for w in rows], float)
+    N, K = len(rows), int(labels.sum())
+    k10 = int(labels[:10].sum())
+    rng = np.random.default_rng(seed)
+    a = auc(scores, labels)
+    perm = None
+    if a is not None:
+        perm = (1 + sum(int(auc(scores, rng.permutation(labels)) >= a) for _ in range(shuffles))) / (shuffles + 1)
+    out = {
+        "rule": f"read face {READ_FACE}; truth piece; within {truth['mm']} mm laterally and {NORMAL_VX} vx along the mesh normal",
+        "N_windows": N,
+        "K_truth_windows": K,
+        "k10": k10,
+        "r1": int(np.argmax(labels)) + 1 if K else None,
+        "p_hypergeometric": round(hypergeom_p(N, K, min(10, N), k10), 6),
+        "auc": round(a, 4) if a is not None else None,
+        "auc_permutation_p": round(perm, 6) if perm is not None else None,
+    }
+    unit = lambda w: w["piece"].split("__")[0]  # noqa: E731
+    pool = {}
+    for j, (w, t) in enumerate(zip(rows, labels)):
+        if not t:
+            pool.setdefault(unit(w), []).append(j)
+    rng = np.random.default_rng(seed)
+    pairs = [(i, int(rng.choice(pool[unit(rows[i])]))) for i in np.flatnonzero(labels) if pool.get(unit(rows[i]))]
+    if pairs:
+        t_s, c_s = scores[[i for i, _ in pairs]], scores[[j for _, j in pairs]]
+        out["matched_controls"] = {
+            "pairs": len(pairs),
+            "auc": round(auc(np.r_[t_s, c_s], np.r_[np.ones(len(t_s), bool), np.zeros(len(c_s), bool)]), 4),
+            "truth_above_control": round(float(np.mean(t_s > c_s)), 4),
+        }
+    o = oracle_scores(rows, truth, nodes, normals, tree, reach)
+    out["oracle"] = (
+        None if o is None or a is None else {"auc": round(auc(o, labels), 4), "pass": bool(auc(o, labels) >= 0.95)}
+    )
+    rng = np.random.default_rng(seed + 1)
+    sh = [auc(scores, rng.permutation(labels)) for _ in range(min(shuffles, 200))] if a is not None else []
+    out["shuffle"] = {"median_auc": round(float(np.median(sh)), 4), "n": len(sh)} if sh else None
     return out
 
 
@@ -302,7 +414,7 @@ def search(run_folder, truth_path, seed=SEED, shuffles=10000, window_mm=10.0, ex
             if key not in keys:
                 d = (
                     tree.query(np.asarray(w["centre_xyz"], dtype=np.float64))[0]
-                    if w["piece"] in truth_pieces
+                    if w["piece"] in truth_pieces and w.get("side", READ_FACE) == READ_FACE
                     else np.inf
                 )
                 keys[key] = (len(keys), bool(d <= reach))
