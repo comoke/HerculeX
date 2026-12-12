@@ -69,7 +69,7 @@ Stages: control (known text read through this machine's path; `OUT/control/CONTR
 screen, rank (with Yupeng Tang's crack test), spots, claim, gallery. Each module's docstring holds its details:
 `control.py`, `brak.py`, `surfaces.py`, `screen.py`, `rank.py`, `spot.py`, `claim.py`, `__main__.py`.
 
-**December fix: one read face, and a strict rediscovery rule.** The ranker read both faces of each piece in one list; it now reads only the face towards the scroll's centre, chosen by geometry (`pipeline.rank.READ_FACE`). On PHerc0846B's winning surface ([brkzak/Pherc0846B_submission](https://github.com/brkzak/Pherc0846B_submission), Brian Koenders) that face matches the winner's own Reader v3 read at r 0.935, the other face at 0.30. The rediscovery scorer counted a window as truth when its centre lay within 0.3 mm (32 voxels) of the winners' mesh, which reached onto neighbouring wraps; `rediscover score` now also reports a strict rule (inward face only, within 6 voxels of the mesh along its normal) with an oracle row (the same windows ranked by the winners' own read), a shuffle row and matched controls. Re-scored under the strict rule, A0 on PHerc0846B: AUC 0.72 (p 0.009, K 9 truth windows). The oracle row validates the truth labels, not the ranker; its footprint was aligned with the truth rule after two failing attempts (AUC 0.897, then 0.934). The README's second-run hit counts are being re-checked under the strict rule; a corrected column follows.
+**December fix: one read face, and a strict rediscovery rule.** The ranker read both faces of each piece in one list; it now reads only the face towards the scroll's centre, chosen by geometry (`pipeline.rank.READ_FACE`). On PHerc0846B's winning surface ([brkzak/Pherc0846B_submission](https://github.com/brkzak/Pherc0846B_submission), Brian Koenders) that face matches the winner's own Reader v3 read at r 0.935, the other face at 0.30. The rediscovery scorer counted a window as truth when its centre lay within 0.3 mm (32 voxels) of the winners' mesh, which reached onto neighbouring wraps; `rediscover score` now also reports a strict rule (inward face only, within 6 voxels of the mesh along its normal) with an oracle row (the same windows ranked by the winners' own read), a shuffle row and matched controls. Re-scored under the strict rule, A0 on PHerc0846B: AUC 0.72 (p 0.009, K 9 truth windows). The oracle row validates the truth labels, not the ranker; its footprint was aligned with the truth rule after two failing attempts (AUC 0.897, then 0.934). **Correction (December): the second searches' hit counts.** They used the 0.3 mm rule on both faces. Re-scored under the strict rule from their stored arm rankings (the same 8-arm search, 10,000 shared shuffles, seed 20261125; the registered numbers reproduce exactly), PHerc0306B is 2 of 10 on Argus V3, not 4, and PHerc0846B is 2 of 10 on ScribblePU mirrored, not 4. Both searches stay HITs: search p 0.0001 on PHerc0306B (the smallest 10,000 shuffles can give; best arm Argus V3 mirrored, 3 of 10) and 0.011 on PHerc0846B (best arm Reader v3, 2 of 10). Strict truth is small (7 windows on PHerc0306B and 13 on PHerc0846B, across all arms), so AUCs on it are fragile. The first searches' prize-sheet windows all pass the strict rule (2.4 to 3.8 voxels from the mesh along its normal); their p values are under the registered rule. The corrected rows are in the rediscovery sections and the tables below.
 
 **Known limitation (December): windows on small pieces.** The rank scores 1 cm windows, but on a piece smaller than 1 cm in
 either direction the window is clipped to the piece and scores over that smaller area: a fully meshed 3 × 4 mm piece passes
@@ -322,8 +322,10 @@ p = 0.0044. It is not enriched beyond the top 10: the best AUC, 0.6545 (Reader v
 And run again on the selection as registered (every piece on the prize sheet plus a seeded sample, 599.8 cm²: 441
 pieces, all 45 truth pieces), the search ranked the prize sheet in the top 10 at the registered bar (4 of 10, ranks 2, 3,
 6 and 8 on Argus V3; search p 0.0009). It is a second search after a seen verdict; 2 of its top-10 prize-sheet windows
-were already in the first run's top 10. The four are separate spots on the sheet. It is not enriched beyond the top 10
+were already in the first run's top 10. The four are separate spots. It is not enriched beyond the top 10
 either: the best AUC, 0.5281, has p 0.716 after the search.
+
+Correction (December): under the strict rule only ranks 2 and 3 are on the prize sheet; ranks 6 and 8 are outward-face windows, 18.7 and 7.5 voxels off the mesh along its normal. Re-scored strictly, the search is still a HIT: 3 of 10 on Argus V3 mirrored (ranks 2, 5 and 10), search p 0.0001.
 
 The HIT is a ranking result, not a reading. The face check on these windows is in the table after PHerc0846B below.
 
@@ -339,6 +341,8 @@ pieces, all 142 truth pieces), the search ranked the prize sheet in the top 10 a
 prize-sheet windows was already in the first run's top 10. They are four separate spots, two of which touch along a
 tile seam. It is not enriched beyond the top 10: the best AUC, 0.5338, has p 0.511 after the search.
 
+Correction (December): under the strict rule only ranks 4 and 10 are on the prize sheet; ranks 8 and 9 lie 27.2 and 18.7 voxels off the mesh along its normal. Re-scored strictly, the search is still a HIT: 2 of 10 on Reader v3 (ranks 2 and 9), search p 0.011. The best strict AUC, 0.8718 (ScribblePU, 11 truth windows), has p 0.0078 after the search.
+
 This HIT is a ranking result, not a reading, too.
 
 **The face check on the prize-sheet windows** (other stack order + 0.10, the claim rule's surviving conjunct after
@@ -352,18 +356,18 @@ addendum 16; values read from the claim files of 11-26 and 11-27, raw p99 inside
 | 0846B first (Argus V3) | rank 10 | 0.926 | 0.746 | +0.180 | pass |
 | 0306B second (Argus V3) | rank 2 (first-run rank 2) | 0.946 | 0.843 | +0.103 | pass, by 0.003 |
 | 0306B second (Argus V3) | rank 3 (first-run rank 4) | 0.947 | 0.377 | +0.570 | pass |
-| 0306B second (Argus V3) | rank 6 | 0.935 | 0.416 | +0.520 | pass |
-| 0306B second (Argus V3) | rank 8 | 0.937 | 0.478 | +0.460 | pass |
+| 0306B second (Argus V3) | rank 6 (off the sheet, strict rule) | 0.935 | 0.416 | +0.520 | pass |
+| 0306B second (Argus V3) | rank 8 (off the sheet, strict rule) | 0.937 | 0.478 | +0.460 | pass |
 | 0846B second (ScribblePU mirrored) | rank 4 (first-run rank 1) | 0.834 | 0.672 | +0.162 | pass |
-| 0846B second (ScribblePU mirrored) | rank 8 | 0.778 | 0.577 | +0.201 | pass |
-| 0846B second (ScribblePU mirrored) | rank 9 | 0.789 | 0.465 | +0.323 | pass |
+| 0846B second (ScribblePU mirrored) | rank 8 (off the sheet, strict rule) | 0.778 | 0.577 | +0.201 | pass |
+| 0846B second (ScribblePU mirrored) | rank 9 (off the sheet, strict rule) | 0.789 | 0.465 | +0.323 | pass |
 | 0846B second (ScribblePU mirrored) | rank 10 | 0.797 | 0.559 | +0.237 | pass |
 | PHerc0841 w00 known text, the three Argus V3 runs | | 0.954 | 0.805 | +0.150 | pass |
 | PHerc0841 w00 known text, 0846B second run (ScribblePU mirrored) | | 0.848 | 0.642 | +0.206 | pass |
 
-12 readings of 9 distinct prize-sheet windows: 11 pass and 1 fails. The failure is PHerc0846B's best-ranked window on
+12 readings of 9 distinct prize-sheet windows: 11 pass and 1 fails. Correction (December): under the strict rule four of those windows are off the prize sheet (marked), so it is 8 readings of 5 distinct prize-sheet windows: 7 pass and 1 fails. The failure is PHerc0846B's best-ranked window on
 Argus V3 (+0.084); the same window passes under ScribblePU mirrored in the second run (+0.162). Top-10 windows off the
-prize sheet pass at similar rates (0306B first run 3 of 8, 0846B first run 6 of 8; second runs 1 of 6 and 4 of 6), so the
+prize sheet pass at similar rates (0306B first run 3 of 8, 0846B first run 6 of 8; second runs 1 of 6 and 4 of 6, or 3 of 8 and 6 of 8 counting the four strict-rule off-sheet windows), so the
 check doesn't favour the prize sheet: it's a filter for face-specific signal, not evidence that a window is on a prize
 sheet, and Sift surfaces that signal in unread places too. On 0846B's random windows the screen's chosen side often has
 the lower circle p99 (12 of 19 read higher on the other side), so the screen score and the claim statistic can disagree
@@ -415,9 +419,11 @@ PHerc0846B's slab is three units, and its slab area counts the two rows each pai
 | PHerc0306B (SirProdigle, pherc0306b-first-letters @ 7e40c10) | the 8-arm search, best arm Argus V3 | **HIT** | 3,687 (all arms) | 29 (all arms) | 2 (Argus V3) | 2 (Argus V3) | best of 8 arms 0.0021 (Argus V3), 0.0044 after the search | 0.6545 (Reader v3; 0.152 after the search) |
 | PHerc0306B | Reader v3, run alone first | MISS | 1,568 | 9 | 1 | 3 | 0.056 | 0.6545 (0.054) |
 | PHerc0306B, second search (10g, the selection as registered, 599.8 cm²) | the 8-arm search, best arm Argus V3 | **HIT** | 1,794 (all arms) | 59 (all arms) | 4 (Argus V3) | 2 (Argus V3) | best of 8 arms 0.00027 (Argus V3), 0.0009 after the search | 0.5281 (z-mean mirrored; 0.716 after the search) |
+| PHerc0306B, second search, re-scored under the strict rule (December) | the 8-arm search, best arm Argus V3 mirrored | **HIT** | 1,794 (all arms) | 7 (all arms) | 3 (Argus V3 mirrored) | 2 (Argus V3 mirrored) | best of 8 arms 0.000019 (Argus V3 mirrored), 0.0001 after the search | 0.9934 (Reader v3 mirrored, K 2; 0.0052 after the search) |
 | PHerc0846B (brkzak, Pherc0846B_submission @ daabe53) | the 8-arm search, best arm Argus V3 | **HIT** | 1,795 (all arms) | 21 (all arms) | 2 (Argus V3) | 1 (Argus V3) | best of 8 arms 0.0058 (Argus V3), 0.0151 after the search | 0.6763 (Argus V3; 0.112 after the search) |
 | PHerc0846B | Reader v3, run alone first | MISS | 911 | 12 | 1 | 3 | 0.125 | 0.581 (0.172) |
 | PHerc0846B, second search (10g, the selection as registered, 599.4 cm²) | the 8-arm search, best arm ScribblePU mirrored | **HIT** | 1,577 (all arms) | 103 (all arms) | 4 (ScribblePU mirrored) | 4 (ScribblePU mirrored) | best of 8 arms 0.0031 (ScribblePU mirrored), 0.0120 after the search | 0.5338 (z-mean mirrored; 0.511 after the search) |
+| PHerc0846B, second search, re-scored under the strict rule (December) | the 8-arm search, best arm Reader v3 | **HIT** | 1,577 (all arms) | 13 (all arms) | 2 (Reader v3) | 2 (Reader v3) | best of 8 arms 0.0049 (Reader v3), 0.011 after the search | 0.8718 (ScribblePU, K 11; 0.0078 after the search) |
 | PHerc0846A (jeff-j-chen, HercUeNet @ 720bd904) | the 8-arm search, best arm Argus V3 | MISS (9 of the 76 truth pieces screened) | 331 (all arms) | 19 (all arms) | 1 (Argus V3) | 9 (Argus V3) | 0.52 (Argus V3 alone); best of 8 arms 0.22 (Argus V3 mirrored, k10 2, r1 2), 0.40 after the search | 0.6075 (Argus V3; 0.45 after the search) |
 | PHerc0846A, second search (10g, the slab whole, 709.1 cm²) | the 8-arm search; top 10: Reader v3, AUC: Argus V3 mirrored | **ENRICHED** | 3,413 (all arms) | 73 (all arms) | 1 (Reader v3) | 6 (Reader v3) | best of 8 arms 0.186 (Reader v3), 0.270 after the search | 0.8155 (Argus V3 mirrored; 0.0001 after the search) |
 
