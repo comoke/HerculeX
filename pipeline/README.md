@@ -102,6 +102,9 @@ for its disk is planned for the next release.
 
 Base: built on HerculeX 90937f4, before v1.5. Our `.vcd3d.zarr` resolver fix was merged upstream into v1.5
 ([adambetka2/HerculeX#7](https://github.com/adambetka2/HerculeX/pull/7)); this release carries its own copy for 90937f4.
+Upstream HerculeX moved to a C codebase at v1.5, and its unwrap has defaulted to WSM since 2026-12-11; Sift stays on the Python
+HerculeX it was tested on. Upstream writes each unwrapped piece as a tifxyz folder, the format Sift reads with `--surfaces PATH`
+(one folder per run); we have not yet run a WSM piece through Sift.
 
 ## Is my image real?
 
