@@ -77,6 +77,8 @@ the 50% mesh test. On HerculeX's level pieces (about 2 cm or less) that is about
 we measured). `--fit-windows` ranks only windows whose full square fits inside the piece. It is off by default, so existing
 rankings are unchanged.
 
+**Surface QA (December): tiny meshes.** sean (Vesuvius Challenge Discord, 2026-12-17) reported that tiny meshes on prediction errors, one of them a fibre, can invent wraps. We treat this as the same failure class as a fold or a crust. Sift has no size filter on pieces: by default a window on a piece smaller than the 1 cm window is clipped and still ranked (see above). `--fit-windows` ranks only windows that fit inside the piece; without it, treat a top window on a small piece as suspect until it has been checked like a fold or a crust.
+
 `--surfaces PATH` reads a tifxyz folder (`x.tif`, `y.tif`, `z.tif`, `meta.json`) and nothing else. Resample an `.sfc`
 surface to an even grid and export it as tifxyz first: its nodes aren't evenly spaced (about 6 voxels apart along
 columns, not 4, as Johannes pointed out), so a 4-voxels-per-node canvas squeezes it along the columns.
