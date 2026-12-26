@@ -45,6 +45,7 @@ from spots import readers
 from spots.surfaces import LAYERS, MIDDLE, readable
 from spots.sweep import SIDES
 from storage.brick_store import UNKNOWN, BrickStore
+from storage.data_roots import own_scratch
 
 BAD_SUFFIXES = (".vcd3d.zarr",)
 # the sheet-wide CT brick cache (storage.chunk_cache): cap and disc floor in GiB, and the piece order's band in voxels
@@ -470,7 +471,7 @@ def main(argv):
     )
     a.add_argument(
         "--scratch",
-        help="CT stores live in DIR/screen-RUN (or arms-RUN) while a piece is read (default: runtime/scratch)",
+        help="CT stores live in DIR/scratch-screen-RUN (or scratch-arms-RUN) while a piece is read (default: runtime/scratch)",
     )
     a.add_argument("--arms", action="store_true", help="PROTOCOL addendum 10d: every z-mean member, both orientations")
     a.add_argument(
@@ -491,7 +492,7 @@ def main(argv):
     x = a.parse_args(argv)
     cache_gb = 0 if x.no_chunk_cache else x.chunk_cache_gb
     kind = "arms" if x.extra_arms else "screen"
-    scratch = Path(x.scratch) / f"{kind}-{Path(x.run).resolve().name}" if x.scratch else None
+    scratch = own_scratch(x.scratch, f"{kind}-{Path(x.run).resolve().name}")
     if x.extra_arms:
         extra_arms(
             x.run, [n for n in x.extra_arms.split(",") if n], scratch, x.stop_file, cache_gb, x.chunk_cache_floor_gb

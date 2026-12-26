@@ -47,6 +47,7 @@ from spots.claim import (
     zscore,
 )
 from spots.images import MARGIN_CELLS
+from storage.data_roots import own_scratch
 
 BOX_MM = 50.0
 THUMB_PX = 360
@@ -518,11 +519,12 @@ def main(argv):
         help="offsets read again for the view (fast public readers), the max over the 3 highest; 0: the screen map alone",
     )
     a.add_argument("--orient", choices=("reading", "claim"), default="reading")
-    a.add_argument("--scratch")
+    a.add_argument("--scratch", help="the CT lives in DIR/scratch-context-SPOT and is deleted after (default: in RUN)")
     x = a.parse_args(argv)
     depths = tuple(int(d) for d in x.context_depths.split(",") if d.strip())
     out = Path(x.out) if x.out else Path(x.spot) / "claim" / (x.reader + ("-mirrored" if x.mirror else ""))
-    print(write(x.run, x.spot, x.reader, x.side, out, x.mirror, x.turn, x.face, x.display, depths, x.orient, x.scratch))
+    scratch = own_scratch(x.scratch, f"context-{Path(x.spot).resolve().name}")
+    print(write(x.run, x.spot, x.reader, x.side, out, x.mirror, x.turn, x.face, x.display, depths, x.orient, scratch))
 
 
 if __name__ == "__main__":

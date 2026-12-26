@@ -35,6 +35,8 @@ from pathlib import Path
 
 import numpy as np
 
+from storage.data_roots import own_scratch
+
 SCROLL, SCAN = "PHerc0841", "20250821151531"
 SEGMENT = "https://vesuvius-challenge-open-data.s3.us-east-1.amazonaws.com/PHerc0841/segments/20260220213127-w00"
 MESH = f"{SEGMENT}/mesh/20260220213127-on-20250821151531-9.366um.tifxyz"
@@ -238,9 +240,12 @@ def main(argv):
     a = argparse.ArgumentParser(prog="pipeline.control")
     a.add_argument("run")
     a.add_argument("--reader", default="reader-v3")
-    a.add_argument("--scratch")
+    a.add_argument(
+        "--scratch", help="the CT lives in DIR/scratch-control-RUN and is deleted after (default: runtime/scratch)"
+    )
     x = a.parse_args(argv)
-    sys.exit(0 if run(x.run, x.reader, x.scratch) else 1)
+    scratch = own_scratch(x.scratch, f"control-{Path(x.run).resolve().name}")
+    sys.exit(0 if run(x.run, x.reader, scratch) else 1)
 
 
 if __name__ == "__main__":

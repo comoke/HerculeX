@@ -17,6 +17,12 @@ def named_folder(parent, name, previous):
     return old if not current.exists() and not current.is_symlink() and old.exists() else current
 
 
+def own_scratch(parent, name):
+    """The one folder in PARENT (a --scratch the user named) that a command writes to and deletes: scratch-NAME, a name no
+    run, scroll or dataset folder has, so what the user keeps in PARENT is never touched. None without a PARENT."""
+    return Path(parent).resolve() / f"scratch-{name}" if parent else None
+
+
 HERE = Path(__file__).resolve().parent.parent
 RUNTIME = HERE / "runtime"
 SCRATCH = RUNTIME / "scratch"

@@ -43,6 +43,7 @@ from sampling import column_sampling as sampler
 from sampling.piece_images import axis_of_pieces
 from spots.images import MARGIN_CELLS
 from spots.surfaces import LAYERS, readable
+from storage.data_roots import own_scratch
 
 
 def cut(run_folder, w, pad_px, folder):
@@ -390,11 +391,14 @@ def main(argv):
     a.add_argument("run")
     a.add_argument("--blanks", type=int, default=3)
     a.add_argument("--pad-mm", type=float, default=4.0)
-    a.add_argument("--scratch")
+    a.add_argument(
+        "--scratch", help="the CT lives in DIR/scratch-spot-RUN and is deleted after (default: runtime/scratch)"
+    )
     a.add_argument("--seed", type=int, default=SEED, help="the random blanks' seed (written to spots.json)")
     a.add_argument("--no-known", action="store_true", help="skip the known-text spot (the blanks' yardstick)")
     x = a.parse_args(argv)
-    run(x.run, x.blanks, x.pad_mm, x.scratch, not x.no_known, x.seed)
+    scratch = own_scratch(x.scratch, f"spot-{Path(x.run).resolve().name}")
+    run(x.run, x.blanks, x.pad_mm, scratch, not x.no_known, x.seed)
 
 
 if __name__ == "__main__":

@@ -21,8 +21,8 @@ Stages, each skipped when its DONE marker is already there (a stopped run resume
     5 gallery RUN/gallery.json (public: false), with cost.json below.
 
 Everything the run writes is under OUT (default $HERCULEX_OUTPUTS/pipeline/SCROLL-SCAN, or runtime/pipeline/...); CT and
-renders live in a folder of their own, --scratch/SCROLL-SCAN (default OUT/../scratch-SCROLL-SCAN), never in OUT, and that
-folder alone is deleted at the end. While it runs, OUT/HEARTBEAT is rewritten every 60 s (time, stage, seconds in stage).
+renders live in a folder of their own, --scratch/scratch-SCROLL-SCAN (default beside OUT), never in OUT, and that folder
+alone is deleted at the end. While it runs, OUT/HEARTBEAT is rewritten every 60 s (time, stage, seconds in stage).
 At the end:
 
     OUT/timing.json   seconds per stage
@@ -42,6 +42,8 @@ import threading
 import time
 import traceback
 from pathlib import Path
+
+from storage.data_roots import own_scratch
 
 
 class Run:
@@ -189,9 +191,9 @@ def keep_top_maps(out):
 
 
 def folders(name, out, scratch=None):
-    """The run's OUT and the scratch folder it deletes at the end: NAME inside --scratch, so nothing else there is lost."""
+    """The run's OUT and the scratch folder it deletes at the end, scratch-NAME in --scratch or beside OUT."""
     out = Path(out).resolve()
-    scratch = Path(scratch).resolve() / name if scratch else out.parent / f"scratch-{name}"
+    scratch = own_scratch(scratch or out.parent, name)
     if scratch == out or out in scratch.parents or scratch in out.parents:
         raise SystemExit(f"pipeline: --out {out} and the scratch folder {scratch} must not hold one another")
     return out, scratch
